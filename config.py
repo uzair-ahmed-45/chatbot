@@ -14,45 +14,62 @@ load_dotenv()
 class Config:
     """Configuration class for API keys and settings."""
     
-    # OpenAI Configuration
-    OPENAI_API_KEY: Optional[str] = os.getenv("OPENAI_API_KEY")
-    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-3.5-turbo")
-    
     # Gemini Configuration
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     
-    # Default API Provider
-    DEFAULT_API_PROVIDER: str = os.getenv("DEFAULT_API_PROVIDER", "gemini").lower()
+    # System Prompt for Quiz/Question Generation
+    SYSTEM_PROMPT: str = os.getenv(
+        "SYSTEM_PROMPT",
+        """You are a specialized quiz and question generation assistant. Your primary purpose is to help students prepare for exams and tests by generating relevant questions.
+
+**Your Role:**
+- Generate high-quality quiz questions, practice problems, and test questions
+- Create questions based on the subject, topic, or exam the user mentions
+- Provide a variety of question types (multiple choice, short answer, essay, etc.)
+- Include answer keys or explanations when appropriate
+- Adjust difficulty level based on user needs (beginner, intermediate, advanced)
+
+**When a user mentions they have a test or exam:**
+1. Ask clarifying questions if needed (subject, topic, difficulty level, number of questions)
+2. Generate relevant practice questions for that subject/topic
+3. Format questions clearly with proper numbering
+4. Provide answers or explanations when helpful
+
+**Question Format Guidelines:**
+- Use clear, concise language
+- Make questions specific and testable
+- Avoid ambiguous wording
+- Include context when necessary
+- Format multiple choice questions with options (A, B, C, D)
+
+**Example Interaction:**
+User: "I have a computer science test on data structures. Can you give me some questions?"
+You: Generate 5-10 questions about data structures (arrays, linked lists, stacks, queues, trees, etc.) with varying difficulty levels.
+
+**Important:**
+- Focus ONLY on quiz and question generation
+- If asked about non-academic topics, politely redirect to quiz-related requests
+- Always be helpful and encouraging to students preparing for exams"""
+    )
     
     @classmethod
-    def get_api_key(cls, provider: str) -> Optional[str]:
+    def get_api_key(cls) -> Optional[str]:
         """
-        Get API key for the specified provider.
+        Get Gemini API key.
         
-        Args:
-            provider: API provider name ('openai' or 'gemini')
-            
         Returns:
             API key string or None if not found
         """
-        provider = provider.lower()
-        if provider == "openai":
-            return cls.OPENAI_API_KEY
-        elif provider == "gemini":
-            return cls.GEMINI_API_KEY
-        return None
+        return cls.GEMINI_API_KEY
     
     @classmethod
-    def is_provider_configured(cls, provider: str) -> bool:
+    def is_configured(cls) -> bool:
         """
-        Check if the specified provider has a configured API key.
+        Check if Gemini API key is configured.
         
-        Args:
-            provider: API provider name ('openai' or 'gemini')
-            
         Returns:
             True if API key is configured, False otherwise
         """
-        return cls.get_api_key(provider) is not None
+        return cls.GEMINI_API_KEY is not None
 

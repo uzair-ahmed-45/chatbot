@@ -1,8 +1,7 @@
 """
-Core chatbot implementation supporting OpenAI and Google Gemini APIs.
+Core chatbot implementation for Google Gemini API - Quiz/Question Generation Assistant.
 """
 
-import openai
 # Lazy import for google.generativeai to avoid import errors
 _genai = None
 from typing import Optional
@@ -21,39 +20,29 @@ def _get_genai():
     return _genai
 
 class Chatbot:
-    """Chatbot class that supports both OpenAI and Gemini APIs."""
+    """Chatbot class for Gemini API - Specialized for quiz and question generation."""
     
-    def __init__(self, api_provider: str = "openai", api_key: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None):
         """
-        Initialize the chatbot with the specified API provider.
+        Initialize the chatbot with Gemini API.
         
         Args:
-            api_provider: API provider name ('openai' or 'gemini')
-            api_key: API key for the provider (optional, uses config if not provided)
+            api_key: Gemini API key (optional, uses config if not provided)
         """
-        self.api_provider = api_provider.lower()
-        
         # Get API key from parameter or config
         if api_key:
             self.api_key = api_key
         else:
-            self.api_key = Config.get_api_key(self.api_provider)
+            self.api_key = Config.get_api_key()
         
-        # Initialize API client based on provider
-        if self.api_provider == "openai":
-            if not self.api_key:
-                raise ValueError("OpenAI API key is required")
-            openai.api_key = self.api_key
-            self.client = openai.OpenAI(api_key=self.api_key)
-            self.model = Config.OPENAI_MODEL
-        elif self.api_provider == "gemini":
-            if not self.api_key:
-                raise ValueError("Gemini API key is required")
-            genai = _get_genai()
-            genai.configure(api_key=self.api_key)
-            self.model = Config.GEMINI_MODEL
-        else:
-            raise ValueError(f"Unsupported API provider: {api_provider}")
+        if not self.api_key:
+            raise ValueError("Gemini API key is required")
+        
+        # Initialize Gemini API client
+        genai = _get_genai()
+        genai.configure(api_key=self.api_key)
+        self.model = Config.GEMINI_MODEL
+        self.system_prompt = Config.SYSTEM_PROMPT
     
     def chat(self, message: str, enable_web_search: bool = False) -> str:
         """
@@ -61,7 +50,7 @@ class Chatbot:
         
         Args:
             message: User's message text
-            enable_web_search: Enable web search for real-time information (Gemini only)
+            enable_web_search: Enable web search for real-time information
             
         Returns:
             AI response text
@@ -73,107 +62,40 @@ class Chatbot:
             return "Please provide a valid message."
         
         try:
-            if self.api_provider == "openai":
-                return self._chat_openai(message)
-            elif self.api_provider == "gemini":
-                return self._chat_gemini(message, enable_web_search)
+            return self._chat_gemini(message, enable_web_search)
         except Exception as e:
             # Don't wrap the error message if it's already a formatted error
             if "⚠️" in str(e) or "❌" in str(e) or "\n" in str(e):
                 raise e
-            raise Exception(f"Error communicating with {self.api_provider} API: {str(e)}")
-    
-    def _chat_openai(self, message: str) -> str:
-        """Handle OpenAI API chat request."""
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "user", "content": message}
-                ],
-                temperature=0.7,
-                max_tokens=1000
-            )
-            return response.choices[0].message.content.strip()
-        except openai.AuthenticationError:
-            raise Exception("Invalid OpenAI API key. Please check your credentials.")
-        except openai.RateLimitError:
-            raise Exception("OpenAI API rate limit exceeded. Please try again later.")
-        except openai.APIError as e:
-            raise Exception(f"OpenAI API error: {str(e)}")
+            raise Exception(f"Error communicating with Gemini API: {str(e)}")
     
     def _chat_gemini(self, message: str, enable_web_search: bool = False, max_retries: int = 3) -> str:
         """Handle Gemini API chat request with retry logic for rate limits."""
         for attempt in range(max_retries):
             try:
+                genai = _get_genai()
+                
                 # Configure tools for web search if enabled
-                # Google Search grounding is enabled via tools parameter
+                tools = None
                 if enable_web_search:
-                    # Enable Google Search grounding using protos format
-                    # Note: This requires a model that supports search grounding
-                    # Models like gemini-2.5-flash, gemini-2.5-pro support this
                     try:
-                        genai = _get_genai()
                         import google.generativeai.protos as protos
                         # Create Google Search tool using protos
-                        # API requires 'google_search', not 'google_search_retrieval'
                         google_search_tool = protos.Tool(
                             google_search=protos.GoogleSearch()
                         )
                         tools = [google_search_tool]
-                        model = genai.GenerativeModel(self.model, tools=tools)
-                        response = model.generate_content(message)
-                    except AttributeError as attr_error:
-                        # If protos.GoogleSearch doesn't exist, try alternative approach
-                        try:
-                            # Try creating the tool using a dictionary-like approach
-                            genai = _get_genai()
-                            model = genai.GenerativeModel(self.model)
-                            import google.generativeai.protos as protos
-                            # Create tool with google_search field
-                            tool_dict = {'google_search': {}}
-                            tools = [protos.Tool(**tool_dict)]
-                            response = model.generate_content(message, tools=tools)
-                        except Exception:
-                            raise Exception(
-                                f"❌ Failed to enable web search.\n\n"
-                                f"Error: {str(attr_error)}\n\n"
-                                "**Possible solutions:**\n"
-                                "• Update google-generativeai: pip install --upgrade google-generativeai\n"
-                                "• Ensure you're using gemini-2.5-flash or gemini-2.5-pro\n"
-                                "• Check API documentation for the correct tool format"
-                            )
-                    except Exception as proto_error:
-                        # If protos method fails, provide helpful error
-                        error_str = str(proto_error)
-                        if "google_search_retrieval" in error_str.lower():
-                            # The API is rejecting google_search_retrieval
-                            # This might be a library version issue
-                            raise Exception(
-                                f"❌ Web search configuration error.\n\n"
-                                f"Error: {error_str}\n\n"
-                                "**Solution:**\n"
-                                "• Update the google-generativeai library:\n"
-                                "  pip install --upgrade google-generativeai\n\n"
-                                "• Then restart your Streamlit application\n\n"
-                                "The library version you're using may have compatibility issues.\n"
-                                "Updating should fix this."
-                            )
-                        else:
-                            raise Exception(
-                                f"❌ Failed to enable web search.\n\n"
-                                f"Error: {error_str}\n\n"
-                                "**Possible solutions:**\n"
-                                "• Update google-generativeai: pip install --upgrade google-generativeai\n"
-                                "• Ensure you're using a model that supports search grounding\n"
-                                "  (gemini-2.5-flash, gemini-2.5-pro, gemini-2.0-flash)\n"
-                                "• Check if your API key has access to search grounding features\n"
-                                "• Web search may not be available in your region or API tier"
-                            )
-                else:
-                    genai = _get_genai()
-                    model = genai.GenerativeModel(self.model)
-                    response = model.generate_content(message)
+                    except (AttributeError, ImportError):
+                        # If protos doesn't work, continue without web search
+                        pass
+                
+                # Create model with system instruction (quiz-focused prompt) and optional tools
+                model = genai.GenerativeModel(
+                    self.model,
+                    system_instruction=self.system_prompt,
+                    tools=tools
+                )
+                response = model.generate_content(message)
                 
                 # Check if response has text
                 if not response.text:
